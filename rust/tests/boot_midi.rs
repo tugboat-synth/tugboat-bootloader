@@ -151,6 +151,22 @@ fn t_midi_blank() {
     check!(t_go() == END_TIMEOUT);
     check!(t().app_calls == 0 && m().midi_runs == 1 && m().usb_starts == 1);
     check!(t_midi_shown("APP NOT FOUND") && t_row_is(2, ""));
+    // the two passes of an install, drawn over it
+    #[cfg(tugboat)]
+    {
+        use crate::boot::midi::mu_progress;
+        let bar = |y: usize, x: usize| sim().fb[(y + 6) * 240 + x];
+        for percent in [0, 100] {
+            mu_progress(false, percent);
+        }
+        check!(t_row_is(5, "CHECKING PACKAGE") && t_row_is(8, "WRITING FIRMWARE"));
+        check!(t_row_is(10, "~PLAY~ BACK"));
+        mu_progress(true, 0);
+        mu_progress(true, 40);
+        check!(t_row_is(10, "DO NOT UNPLUG") && t_row_is(13, "") && t_row_is(14, ""));
+        let (green, rest) = (crate::display::GREEN, bar(170, 200));
+        check!(bar(132, 230) == green && bar(170, 90) == green && rest != green && rest != 0);
+    }
     // NEXT leaves it: the whole menu, the selection where it starts, the key not taken as a step
     t_midi_prep(4);
     t_key(KEY_NEXT, 3000, 3300);

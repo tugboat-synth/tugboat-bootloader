@@ -37,7 +37,7 @@ const GREY: u16 = 0x8410;
 const TITLE: &str = if SMK {
     "SMK-37 M-BOOTLOADER"
 } else if cfg!(tugboat) {
-    "TUGBOAT BOOT"
+    "TUGBOAT"
 } else {
     "FM-1 M-BOOTLOADER"
 };
@@ -502,27 +502,45 @@ const T_GLYPHS: [[u8; 5]; 45] = [
     [0x61, 0x51, 0x49, 0x45, 0x43],
 ];
 
-/// What a row says, in capitals: Tugboat's build has 8 by 16 characters after a margin of one.
+/// What a row says, in capitals, without its icon: Tugboat's build has a layout, and `~` is a key cap's end.
 #[cfg(tugboat)]
 fn t_row(row: usize) -> String {
-    use crate::display::font;
+    use crate::display::{glyph, place};
+    let Some((top, height)) = place(row as u32) else {
+        return String::new();
+    };
     let fb = &sim().fb;
+    let scale = if row == 0 { 2 } else { 1 };
+    let top = top as usize
+        + if row == 0 {
+            0
+        } else {
+            (height as usize - 16) / 2
+        };
     let mut text = String::new();
     // (the boat is at the right of the first two rows)
-    for c in 1..if row < 2 { 24 } else { 29 } {
-        let at = |x, y| fb[(row * 16 + y) * 240 + c * 8 + x];
+    for c in 0..[7, 19][(row != 0) as usize] + if row < 2 { 0 } else { 9 } {
+        let at = |x, y| fb[(top + y * scale) * 240 + 8 + (c * 8 + x) * scale];
         let bg = at(7, 15);
-        let mut character = '?';
-        for (g, glyph) in font::GLYPHS.iter().enumerate() {
-            if (0..128).all(|i| (glyph[i / 8] & 0x80 >> (i % 8) != 0) == (at(i % 8, i / 8) != bg)) {
-                character = (font::FIRST + g as u8) as char;
-                break;
-            }
-        }
-        text.push(character);
+        let known = (1..5).chain(32..123).find(|&ch| {
+            let glyph = glyph(ch);
+            (0..128).all(|i| (glyph[i / 8] & 0x80 >> (i % 8) != 0) == (at(i % 8, i / 8) != bg))
+        });
+        text.push(match known {
+            Some(4) => '>',
+            Some(ch) => ch as char,
+            None => '~',
+        });
     }
     text.truncate(text.trim_end_matches(' ').len());
-    text.to_ascii_uppercase()
+    text.trim_start_matches(['\x01', '\x02', '\x03'])
+        .strip_prefix(if text.starts_with(['\x01', '\x02', '\x03']) {
+            " "
+        } else {
+            ""
+        })
+        .unwrap()
+        .to_ascii_uppercase()
 }
 
 #[cfg(not(tugboat))]
@@ -573,8 +591,11 @@ fn t_words(wanted: &str) -> &str {
         "BOOT ANYWAY" => "START ANYWAY",
         "> BOOT ANYWAY" => "> START ANYWAY",
         "  BOOT ANYWAY" => "  START ANYWAY",
-        "APP MAY CRASH" => "FIRMWARE MAY CRASH",
-        "CRC AT NEXT BOOT" => "ASKS AGAIN NEXT TIME",
+        "1.0-ABCDEF0-DIRTY" => "BOOTLOADER",
+        "OCT-/+ MOVE PLAY OK" => "~OCT-/+~ MOVE  ~PLAY~ OK",
+        "OCT- OCT+ PLAY REC" => "~OCT-~~OCT+~~PLAY~~REC~",
+        "HOLD PLAY 3 S" => "HOLD ~PLAY~ FOR 3 S",
+        "RELEASE PLAY" => "RELEASE ~PLAY~",
         "UPDATE NONE" => "NO UPDATE WAITING",
         w if w.starts_with("UPDATE ") && w != "UPDATE WAITING" => "UPDATE WAITING",
         w => w,
@@ -1047,12 +1068,16 @@ fn t_confirmation_cosmetics() {
         let (mut stale, mut invalid) = (0, 0);
         let (mut green, mut grey) = (false, false);
         let rest = if cfg!(tugboat) { 0x3186 } else { GREY };
-        for y in 208..224 {
+        // (where the bar is, with the row around it)
+        let bar = if cfg!(tugboat) { 206 } else { 210 };
+        for y in bar - 2..bar + 14 {
             for x in 0..240 {
                 let pixel = sim().fb[y * 240 + x];
                 // Tugboat's bar: 8 pixels off the edges, a corner a pixel round
-                let corner = [8, 231].contains(&x) && [210, 221].contains(&y);
-                if !(210..222).contains(&y) || cfg!(tugboat) && (corner || !(8..232).contains(&x)) {
+                let corner = [8, 231].contains(&x) && [bar, bar + 11].contains(&y);
+                if !(bar..bar + 12).contains(&y)
+                    || cfg!(tugboat) && (corner || !(8..232).contains(&x))
+                {
                     stale += (pixel != 0) as u32;
                 } else {
                     invalid += (pixel != GREEN && pixel != rest) as u32;
@@ -1340,6 +1365,7 @@ fn t_waves_menu() {
         sim().limit = 4_000_000;
         check!(t_go() == END_TIMEOUT);
         check!(t_row_is(4, wanted));
+        check!(t_row(6).starts_with("  1.0-ABCDEF0-DIRTY "));
         check!(t_row_is(3, "APP NOT FOUND") && t_row_is(8, "> DOWNLOAD MODE"));
     };
     // No list: nothing said.

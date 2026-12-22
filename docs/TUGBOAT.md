@@ -6,11 +6,12 @@ option, `--cfg tugboat`, on by default for the FM-1; `make TUGBOAT=` builds the 
 
 | | Original | Tugboat |
 | --- | --- | --- |
-| Payload in flash (limit 16,112 B) | 13,979 B | 13,699 B |
-| RAM while it runs | 26,560 B | 26,480 B |
+| Payload in flash (limit 16,112 B) | 13,979 B | 14,303 B |
+| RAM while it runs | 26,560 B | 27,248 B |
 
-- **Look:** Tugboat's font (Terminus, SIL Open Font License), colours and boat, a square-wave sea, rounded bars. The version
-  ends in `-tug`.
+- **Look:** Tugboat's font (Terminus, SIL Open Font License) and colours, the boat on a square-wave sea that moves while the menu
+  waits, icons, key caps,
+  rounded bars. The version ends in `-tug`.
 - **Plain words:** "Firmware damaged", "Update waiting", "Start", instead of APP BAD CRC and the like.
 - **Knows Tugboat's flash layout** (26.1-beta4 and on): the menu checks the wavetables against Tugboat's list of them and
   says how many are damaged. It only tells: the firmware starts all the same, and the editor restores a table. The

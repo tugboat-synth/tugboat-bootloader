@@ -16,6 +16,8 @@ pub const YELLOW: u16 = if cfg!(tugboat) { 0xfe23 } else { 0xffe0 };
 const ORANGE: u16 = 0xfb03;
 #[cfg(tugboat)]
 const BLUE: u16 = 0x2bff;
+#[cfg(tugboat)]
+const DEEP: u16 = 0x1172;
 /// What is left of a progress bar.
 #[cfg(tugboat)]
 const TRACK: u16 = 0x3186;
@@ -28,6 +30,48 @@ const CELL: usize = 384;
 #[cfg(tugboat)]
 #[path = "font.rs"]
 pub mod font;
+/// The bootloader's own screens have a layout; other images' (the installer's, and what M-Flasher writes) keep to 15
+/// rows of 16 pixels.
+#[cfg(tugboat)]
+const LAYOUT: bool = cfg!(any(stage1, boot_sim));
+
+/// Where a row is, and its height: none for those that the layout has no place for.
+#[cfg(tugboat)]
+pub fn place(row: u32) -> Option<(u32, u32)> {
+    if !LAYOUT {
+        return (row < 15).then_some((row * 16, 16));
+    }
+    Some(match row {
+        0 => (4, 32),
+        1 => (34, 16),
+        2..=6 => (66 + (row - 2) * 16, 16),
+        8..=10 => (148 + (row - 8) * 18, 18),
+        13 => (204, 16),
+        14 => (222, 16),
+        _ => return None,
+    })
+}
+
+/// Characters 1 to 4: a dot, a tick, a cross and the menu's pointer.
+#[cfg(tugboat)]
+static ICONS: [[u8; 16]; 4] = [
+    [0, 0, 0, 0, 0, 0, 0x18, 0x3c, 0x3c, 0x18, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 1, 3, 0x86, 0xcc, 0x78, 0x30, 0, 0, 0, 0, 0, 0],
+    [
+        0, 0, 0, 0, 0xc6, 0xee, 0x7c, 0x38, 0x7c, 0xee, 0xc6, 0, 0, 0, 0, 0,
+    ],
+    [
+        0, 0, 0, 0, 0x40, 0x60, 0x70, 0x78, 0x70, 0x60, 0x40, 0, 0, 0, 0, 0,
+    ],
+];
+
+#[cfg(tugboat)]
+pub fn glyph(ch: u8) -> &'static [u8; 16] {
+    ICONS
+        .get(ch.wrapping_sub(1) as usize)
+        .or_else(|| font::GLYPHS.get(ch.wrapping_sub(font::FIRST) as usize))
+        .unwrap_or(&font::GLYPHS[0])
+}
 /// docs/SPEC.md Appendix A, author-provided MIT glyphs; see NOTICE.md.
 #[cfg(not(tugboat))]
 const CHARACTERS: &[u8; 45] = b" -./:<>+?0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -328,43 +372,109 @@ impl Display {
         self.active
     }
 
-    /// 30 cells of 8 by 16: the outer two are the margins. On a colour the row is a bar, its corners a pixel round.
+    /// 30 cells of 8 by 16, or a little more: the outer two are the margins. On a colour the row is a bar, its corners a
+    /// pixel round. What is in square brackets is a key, on a cap of its own. An icon has the colour, and what follows
+    /// it is white, but for an error's.
     #[cfg(tugboat)]
     fn row(&mut self, row: u32, fg: u16, bg: u16, text: &[u8]) {
-        if row >= 15 {
+        let Some((top, height)) = place(row) else {
             return;
+        };
+        if LAYOUT && row == 0 {
+            return self.title(fg, text);
         }
+        let plain = if matches!(text.first(), Some(1 | 2)) {
+            WHITE
+        } else {
+            fg
+        };
+        let pad = (height - 16) / 2;
+        let mut key = false;
         // (the boat keeps the right of the first two rows: redrawn over, it would flicker)
-        for c in 0..if row < 2 { 24 } else { 30 } {
+        for c in 0..if row < 2 { 20 } else { 30 } {
             if !self.active {
                 break;
             }
-            let glyph = (c as usize)
+            let ch = (c as usize)
                 .checked_sub(1)
                 .and_then(|i| text.get(i))
-                .and_then(|ch| font::GLYPHS.get(ch.wrapping_sub(font::FIRST) as usize))
-                .unwrap_or(&font::GLYPHS[0]);
+                .map_or(b' ', |&ch| ch);
+            let glyph = glyph(ch);
+            key |= ch == b'[';
+            let (ink, paper) = if key {
+                (WHITE, TRACK)
+            } else if c == 1 {
+                (fg, bg)
+            } else {
+                (plain, bg)
+            };
             let mut pixels = self.pixels.0.as_chunks_mut().0.iter_mut();
-            for (y, bits) in glyph.iter().enumerate() {
+            for y in 0..height {
+                let edge = (y == 0 || y == height - 1) as u32;
+                let bits = glyph.get(y.wrapping_sub(pad) as usize).map_or(0, |&b| b);
                 for x in 0..8 {
                     let across = c * 8 + x;
-                    let inset = if y == 0 || y == 15 { 5 } else { 4 };
+                    let outside = match ch {
+                        b'[' => x < 1 + edge,
+                        b']' => x >= 6 - edge,
+                        _ => across < 4 + edge || across >= 236 - edge,
+                    };
                     let color = if bits & 0x80 >> x != 0 {
-                        fg
-                    } else if across < inset || across >= 240 - inset {
+                        ink
+                    } else if outside {
                         0
                     } else {
-                        bg
+                        paper
                     };
                     if let Some(pixel) = pixels.next() {
                         *pixel = color.to_be_bytes();
                     }
                 }
             }
-            self.window(c * 8, row * 16, 8, 16);
-            self.dma(256);
+            key &= ch != b']';
+            self.window(c * 8, top, 8, height);
+            self.dma(height * 16);
             self.select(false);
         }
+    }
+
+    /// The first row, twice the size.
+    #[cfg(tugboat)]
+    fn title(&mut self, color: u16, text: &[u8]) {
+        for (c, &ch) in text.iter().enumerate() {
+            self.window(8 + c as u32 * 16, place(0).map_or(0, |p| p.0), 16, 32);
+            for bits in glyph(ch) {
+                for (i, pixel) in self.pixels.0[..64].as_chunks_mut().0.iter_mut().enumerate() {
+                    let lit = bits & 0x80 >> (i % 16 / 2) != 0;
+                    *pixel = (if lit { color } else { 0 }).to_be_bytes();
+                }
+                self.dma(64);
+            }
+            self.select(false);
+        }
+    }
+
+    #[cfg(tugboat)]
+    fn sea(&mut self, x: u32, shift: u32) {
+        self.window(x, 56, 60, 10);
+        for y in 0..10u32 {
+            let row = self.pixels.0[..120].as_chunks_mut().0;
+            for (at, pixel) in (x..).zip(row) {
+                // (each square is 8 wide and 2 high)
+                let near = y.wrapping_sub(at.wrapping_add(shift) / 8 % 2 * 2);
+                let far = y.wrapping_sub(5 + at.wrapping_sub(shift) / 8 % 2 * 2);
+                *pixel = (if near < 3 {
+                    BLUE
+                } else if far < 2 {
+                    DEEP
+                } else {
+                    0
+                })
+                .to_be_bytes();
+            }
+            self.dma(120);
+        }
+        self.select(false);
     }
 
     /// A bar, `done` of its `w` pixels in `color`, the rest in `rest`, its corners a pixel round.
@@ -452,11 +562,11 @@ pub fn selected(row: u32, text: &[u8]) {
     display().row(row, 0, YELLOW, text)
 }
 
-/// The tugboat, 36 by 30, at the top right: x, y, width, height and colour of each part, in order.
+/// The tugboat, 72 by 56, at the top right, on the sea: x, y, width, height and colour of each part, in order.
 #[cfg(tugboat)]
 pub fn boat() {
-    const COLORS: [u16; 5] = [0, WHITE, YELLOW, ORANGE, BLUE];
-    static PARTS: [[u8; 5]; 19] = [
+    const COLORS: [u16; 4] = [0, WHITE, YELLOW, ORANGE];
+    static PARTS: [[u8; 5]; 17] = [
         [20, 1, 1, 5, 1],
         [18, 2, 5, 1, 1],
         [5, 4, 7, 5, 3],
@@ -474,25 +584,27 @@ pub fn boat() {
         [8, 20, 2, 2, 0],
         [14, 20, 2, 2, 0],
         [20, 20, 2, 2, 0],
-        [0, 28, 36, 2, 4],
-        [6, 27, 24, 1, 4],
     ];
     for &[x, y, w, h, color] in &PARTS {
         rect(
-            196 + x as u32,
-            y as u32 + 2,
-            w as u32,
-            h as u32,
+            160 + x as u32 * 2,
+            y as u32 * 2,
+            w as u32 * 2,
+            h as u32 * 2,
             COLORS[color as usize],
         );
     }
 }
 
-/// The line between what the unit says and what to do: the sea, as a square wave.
+/// The sea under the heading, two waves that pass each other: the whole of it, or its next quarter, for a menu that
+/// waits. A quarter at a time, the keys' lights don't miss their turn.
 #[cfg(tugboat)]
-pub fn sea() {
-    for i in 0..28 {
-        rect(8 + i * 8, 118 + i % 2 * 2, 8, 2, BLUE);
+pub fn sea(whole: bool) {
+    static STEP: Global<u32> = Global::new(0);
+    for _ in 0..if whole { 4 } else { 1 } {
+        let step = STEP.read();
+        STEP.set(step.wrapping_add(1));
+        display().sea(step % 4 * 60, step / 4);
     }
 }
 

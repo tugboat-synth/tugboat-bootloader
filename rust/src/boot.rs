@@ -23,31 +23,6 @@ use crate::sdboot::sd_stage2;
 use crate::stage0::rom_download;
 use crate::{Aligned, Global, contract, display, text};
 
-const SMK: bool = cfg!(smk);
-const BOARD: u32 = if SMK { 2 } else { 1 };
-const TITLE: Text = if SMK {
-    text!("SMK-37 M-BOOTLOADER")
-} else if cfg!(tugboat) {
-    text!("Tugboat Boot")
-} else {
-    text!("FM-1 M-BOOTLOADER")
-};
-const CONTROLS: Text = if SMK {
-    text!("< > move SEQ PLAY OK")
-} else {
-    text!("OCT-/+ move PLAY OK")
-};
-const HOLD: Text = if SMK {
-    text!("Hold SEQ PLAY 3 s")
-} else {
-    text!("Hold PLAY 3 s")
-};
-const RELEASE: Text = if SMK {
-    text!("Release SEQ PLAY")
-} else {
-    text!("Release PLAY")
-};
-const NONE: Text = text!("");
 /// A text of the original's, and the plain words Tugboat's build has for it.
 macro_rules! say {
     ($original:literal, $tugboat:literal) => {
@@ -58,6 +33,33 @@ macro_rules! say {
         }
     };
 }
+const SMK: bool = cfg!(smk);
+const BOARD: u32 = if SMK { 2 } else { 1 };
+const TITLE: Text = if SMK {
+    text!("SMK-37 M-BOOTLOADER")
+} else if cfg!(tugboat) {
+    text!("Tugboat")
+} else {
+    text!("FM-1 M-BOOTLOADER")
+};
+const CONTROLS: Text = if SMK {
+    text!("< > move SEQ PLAY OK")
+} else {
+    say!("OCT-/+ MOVE PLAY OK", "[OCT-/+] move  [PLAY] OK")
+};
+const HOLD: Text = if SMK {
+    text!("Hold SEQ PLAY 3 s")
+} else {
+    say!("HOLD PLAY 3 S", "Hold [PLAY] for 3 s")
+};
+const RELEASE: Text = if SMK {
+    text!("Release SEQ PLAY")
+} else {
+    say!("RELEASE PLAY", "Release [PLAY]")
+};
+const NONE: Text = text!("");
+/// (Tugboat's green is for what is all right.)
+const HEADING: u16 = if cfg!(tugboat) { YELLOW } else { GREEN };
 /// The version, in stage 0's header.
 fn version() -> Text {
     // Safety: src/startup.S has it there, NUL-terminated.
@@ -129,16 +131,33 @@ fn clear_rows(first: u32, last: u32) {
     }
 }
 
+/// Whether there is a usable app, and what is wrong with it.
+fn show_state(row: u32) {
+    let state = app().state;
+    let ok = state == AppState::Ok;
+    let mut line = Line::new(NONE);
+    if cfg!(tugboat) {
+        line.push(if ok { TICK } else { CROSS });
+        line.push(b' ');
+    }
+    line.append(STATES[state as usize]);
+    line.show(row, if ok { GREEN } else { RED });
+}
+
+/// Two of Tugboat's icons (`display::glyph`).
+const TICK: u8 = 2;
+const CROSS: u8 = 3;
+
 /// A row of the screen, being put together.
 struct Line {
-    text: [u8; 20],
+    text: [u8; 28],
     len: usize,
 }
 
 impl Line {
     fn new(start: Text) -> Line {
         let mut line = Line {
-            text: [0; 20],
+            text: [0; 28],
             len: 0,
         };
         line.append(start);
@@ -200,7 +219,7 @@ fn identify(work: &mut Work) {
 
 fn download_screen() -> ! {
     clear_rows(3, 14);
-    display::text(3, GREEN, text!("Download mode"));
+    display::text(3, HEADING, text!("Download mode"));
     display::text(5, WHITE, text!("Connect USB to PC"));
     display::text(6, WHITE, text!("to write flash."));
     display::text(8, WHITE, text!("Power off and on"));
@@ -226,12 +245,12 @@ pub(crate) mod midi {
     const BACK: Text = if SMK {
         text!("SEQ PLAY: back")
     } else {
-        text!("PLAY: back")
+        say!("PLAY: BACK", "[PLAY] back")
     };
     const MENU_KEYS: Text = if SMK {
         text!("< > SEQ PLAY SEQ REC")
     } else {
-        text!("OCT- OCT+ PLAY REC")
+        say!("OCT- OCT+ PLAY REC", "[OCT-][OCT+][PLAY][REC]")
     };
     // (Not used on the simulated chip, whose tests have a protocol of their own: `run`, below.)
     #[cfg_attr(boot_sim, allow(dead_code))]
@@ -343,6 +362,12 @@ pub(crate) mod midi {
         held >= 20
     }
 
+    /// Where an install's two bars are, and the row under them.
+    #[cfg_attr(boot_sim, allow(dead_code))]
+    const FRAMES: [u32; 2] = if cfg!(tugboat) { [132, 170] } else { [96, 144] };
+    #[cfg_attr(boot_sim, allow(dead_code))]
+    const LAST: u32 = if cfg!(tugboat) { 10 } else { 11 };
+
     // (These two are the protocol's, so not used on the simulated chip either.)
     #[cfg_attr(boot_sim, allow(dead_code))]
     fn frame(y: u32) {
@@ -363,18 +388,18 @@ pub(crate) mod midi {
             if !writing {
                 clear_rows(5, 14);
                 display::text(5, WHITE, text!("Checking package"));
-                frame(96);
+                frame(FRAMES[0]);
                 display::text(8, WHITE, text!("Writing firmware"));
-                frame(144);
-                display::text(11, WHITE, BACK);
+                frame(FRAMES[1]);
+                display::text(LAST, WHITE, BACK);
             } else {
-                display::text(11, YELLOW, text!("Do not unplug"));
+                display::text(LAST, YELLOW, text!("Do not unplug"));
             }
             SHOWN.set(0);
         }
         if percent != SHOWN.read() || percent == 100 {
             #[cfg(tugboat)]
-            display::bar(if writing { 144 } else { 96 }, 12, percent, GREEN);
+            display::bar(FRAMES[writing as usize], 12, percent, GREEN);
             #[cfg(not(tugboat))]
             display::rect(
                 12,
@@ -389,14 +414,9 @@ pub(crate) mod midi {
 
     fn screen() {
         clear_rows(3, 14);
-        display::text(3, GREEN, text!("MIDI mode"));
+        display::text(3, HEADING, text!("MIDI mode"));
         // With the reason above it, why the app didn't start stays in view (§9.1).
-        let state = app().state;
-        display::text(
-            4,
-            if state == AppState::Ok { GREEN } else { RED },
-            STATES[state as usize],
-        );
+        show_state(4);
         display::text(5, WHITE, text!("Connect USB and"));
         display::text(6, WHITE, text!("open an installer."));
         if ALONE.read() {
@@ -482,22 +502,47 @@ pub(crate) mod midi {
 /// The screen's first rows: what this is, and why it is showing.
 fn heading() {
     display::text(0, YELLOW, TITLE);
-    display::text(1, GREY, version());
-    display::text(2, RED, REASON.read().unwrap_or(NONE));
     #[cfg(tugboat)]
-    display::boat();
+    {
+        display::text(1, GREY, text!("Bootloader"));
+        let mut line = Line::new(NONE);
+        if let Some(reason) = REASON.read() {
+            line.push(CROSS);
+            line.push(b' ');
+            line.append(reason);
+        }
+        line.show(2, RED);
+        display::boat();
+        display::sea(true);
+    }
+    #[cfg(not(tugboat))]
+    {
+        display::text(1, GREY, version());
+        display::text(2, RED, REASON.read().unwrap_or(NONE));
+    }
 }
 
 fn confirm() -> bool {
     clear_rows(8, 14);
     display::text(8, RED, say!("BOOT ANYWAY", "Start anyway"));
-    display::text(9, WHITE, say!("APP MAY CRASH", "Firmware may crash"));
-    display::text(10, WHITE, text!("or misbehave"));
-    display::text(11, WHITE, say!("CRC AT NEXT BOOT", "Asks again next time"));
+    #[cfg(tugboat)]
+    {
+        display::text(9, WHITE, text!("It may crash or misbehave."));
+        display::text(10, WHITE, text!("Asks again next time."));
+    }
+    #[cfg(not(tugboat))]
+    {
+        display::text(9, WHITE, text!("APP MAY CRASH"));
+        display::text(10, WHITE, text!("OR MISBEHAVE"));
+        display::text(11, WHITE, text!("CRC AT NEXT BOOT"));
+    }
     release_select();
     display::text(13, GREY, text!("Other keys: cancel"));
     display::text(14, YELLOW, HOLD);
     // Clear both margins of the text row before its 12-pixel progress bar.
+    #[cfg(tugboat)]
+    display::text(13, WHITE, NONE);
+    #[cfg(not(tugboat))]
     display::rect(0, 208, 240, 16, 0);
     let mut held = 0;
     loop {
@@ -507,7 +552,7 @@ fn confirm() -> bool {
         }
         held = if keys == KEY_SELECT { held + 20 } else { 0 };
         #[cfg(tugboat)]
-        display::bar(210, 12, held.min(3000) / 30, GREEN);
+        display::bar(206, 12, held.min(3000) / 30, GREEN);
         #[cfg(not(tugboat))]
         {
             display::rect(0, 210, 240, 12, GREY);
@@ -608,36 +653,45 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
             selection = 0;
         }
         heading();
-        display::text(
-            3,
-            if state == AppState::Ok { GREEN } else { RED },
-            STATES[state as usize],
-        );
+        show_state(3);
         let mut line = Line::new(NONE);
         #[cfg(tugboat)]
         if let Some(bad) = waves {
             if bad == 0 {
-                line.append(text!("Wavetables OK"));
+                line.append(text!("\x02 Wavetables OK"));
             } else {
-                line.append(text!("Bad wavetables: "));
+                line.append(text!("\x03 Bad wavetables: "));
                 line.number(bad, 10, 0);
             }
         }
         if line.len == 0 && app().app_length != 0 {
-            line.number(app().app_length, 10, 0);
-            line.append(text!(" B"));
+            if cfg!(tugboat) {
+                line.append(text!("\x01 Size "));
+                line.number(app().app_length.div_ceil(1024), 10, 0);
+                line.append(text!(" KB"));
+            } else {
+                line.number(app().app_length, 10, 0);
+                line.append(text!(" B"));
+            }
         }
         #[cfg(tugboat)]
-        line.show(4, if waves.unwrap_or(0) != 0 { RED } else { WHITE });
+        line.show(
+            4,
+            match waves {
+                Some(0) => GREEN,
+                Some(_) => RED,
+                None => GREY,
+            },
+        );
         #[cfg(not(tugboat))]
         line.show(4, WHITE);
         let ram = formats::request_valid(retained.bytes::<8, _>());
         #[cfg(tugboat)]
         {
             line = Line::new(if updates != 0 || ram {
-                text!("Update waiting")
+                text!("\x01 Update waiting")
             } else {
-                text!("No update waiting")
+                text!("\x01 No update waiting")
             });
         }
         #[cfg(not(tugboat))]
@@ -654,22 +708,40 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
                 line.append(text!("none"));
             }
         }
-        line.show(5, if updates != 0 || ram { YELLOW } else { WHITE });
-        line = Line::new(text!("Flash "));
-        line.number(JEDEC.read(), 16, 6);
-        line.push(b' ');
-        line.number(flash_capacity() / 1024, 10, 0);
-        line.push(b'K');
-        line.show(6, WHITE);
-        #[cfg(not(tugboat))]
-        display::text(7, GREY, text!("--------------------"));
+        line.show(
+            5,
+            if updates != 0 || ram {
+                YELLOW
+            } else if cfg!(tugboat) {
+                GREY
+            } else {
+                WHITE
+            },
+        );
         #[cfg(tugboat)]
-        display::sea();
+        {
+            // The version and the flash chip, for whoever is asked about them.
+            line = Line::new(text!("  "));
+            line.append(version());
+            line.push(b' ');
+            line.number(JEDEC.read(), 16, 6);
+            line.show(6, GREY);
+        }
+        #[cfg(not(tugboat))]
+        {
+            line = Line::new(text!("Flash "));
+            line.number(JEDEC.read(), 16, 6);
+            line.push(b' ');
+            line.number(flash_capacity() / 1024, 10, 0);
+            line.push(b'K');
+            line.show(6, WHITE);
+            display::text(7, GREY, text!("--------------------"));
+        }
         for (i, &(name, _)) in actions.iter().enumerate() {
             line = Line::new(NONE);
             if i < count {
                 line.append(if i == selection {
-                    text!("> ")
+                    say!("> ", "\x04 ")
                 } else {
                     text!("  ")
                 });
@@ -729,6 +801,8 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
         }
         while edge == 0 {
             board_wait(20, true);
+            #[cfg(tugboat)]
+            display::sea(false);
             let keys = board_keys();
             if keys == previous {
                 stable += 1;
