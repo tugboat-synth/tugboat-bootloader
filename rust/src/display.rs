@@ -10,7 +10,12 @@ const SPI1_BUF: Reg = SPI1_CON.add(8);
 const SPI1_ADR: Reg = SPI1_CON.add(12);
 const SPI1_CNT: Reg = SPI1_CON.add(16);
 const IO_MUX1: Reg = Reg::at::<0x51020>();
-pub const YELLOW: u16 = 0xffe0;
+/// Tugboat's build (docs/TUGBOAT.md) has the colours of its logo: the silicone's yellow, the funnel and the sea.
+pub const YELLOW: u16 = if cfg!(tugboat) { 0xfe23 } else { 0xffe0 };
+#[cfg(tugboat)]
+const ORANGE: u16 = 0xfb03;
+#[cfg(tugboat)]
+const BLUE: u16 = 0x2bff;
 pub const WHITE: u16 = 0xffff;
 pub const GREEN: u16 = 0x07e0;
 pub const RED: u16 = 0xf800;
@@ -79,7 +84,7 @@ struct Display {
 }
 
 /// The SD card on the panel's lines (docs/SPEC.md §11.5): stage 1's only, and the simulated chip's, which runs stage 1.
-#[cfg(any(stage1, boot_sim))]
+#[cfg(all(any(stage1, boot_sim), not(tugboat)))]
 mod card {
     use crate::Global;
     use crate::platform::{hal_fault, hal_fault_clear};
@@ -112,7 +117,7 @@ mod card {
         found.unwrap_or_else(probe)
     }
 }
-#[cfg(any(stage1, boot_sim))]
+#[cfg(all(any(stage1, boot_sim), not(tugboat)))]
 pub use card::card;
 
 static DISPLAY: Global<Display> = Global::new(Display {
@@ -271,7 +276,7 @@ impl Display {
         // panel's traffic reaches it as commands and can leave it refusing ACMD41 (0x05, illegal) until it loses
         // power. Put it in SPI mode first, where it hears only what it's selected for (docs/SPEC.md §11.5).
         // (Not the flash loader's set-up, which the simulated chip also runs.)
-        #[cfg(any(stage1, all(boot_sim, not(lifecycle_test))))]
+        #[cfg(all(any(stage1, all(boot_sim, not(lifecycle_test))), not(tugboat)))]
         card::start();
         if fm1 {
             self.burst(1, &[]);
@@ -319,7 +324,8 @@ impl Display {
         if !self.active || row >= 15 {
             return;
         }
-        for c in 0..20 {
+        // (the boat keeps the last three columns of the first two rows: redrawn over, it would flicker)
+        for c in 0..if cfg!(tugboat) && row < 2 { 17 } else { 20 } {
             if !self.active {
                 break;
             }
@@ -368,6 +374,56 @@ pub fn text(row: u32, fg: u16, text: Text) {
 
 pub fn line(row: u32, fg: u16, text: &[u8]) {
     display().row(row, fg, 0, text)
+}
+
+/// The menu's selected row: dark on a bar.
+#[cfg(tugboat)]
+pub fn selected(row: u32, text: &[u8]) {
+    display().row(row, 0, YELLOW, text)
+}
+
+/// The tugboat, 36 by 32, in the top right corner: x, y, width, height and colour of each part, in order.
+#[cfg(tugboat)]
+pub fn boat() {
+    const COLORS: [u16; 5] = [0, WHITE, YELLOW, ORANGE, BLUE];
+    static PARTS: [[u8; 5]; 19] = [
+        [20, 1, 1, 5, 1],
+        [18, 2, 5, 1, 1],
+        [5, 4, 7, 5, 3],
+        [6, 6, 6, 3, 1],
+        [6, 9, 7, 9, 3],
+        [15, 7, 11, 2, 1],
+        [16, 9, 9, 6, 1],
+        [17, 10, 3, 3, 0],
+        [21, 10, 3, 3, 0],
+        [14, 15, 14, 4, 1],
+        [28, 15, 5, 3, 2],
+        [2, 18, 31, 5, 2],
+        [3, 23, 29, 1, 1],
+        [4, 24, 27, 4, 2],
+        [8, 20, 2, 2, 0],
+        [14, 20, 2, 2, 0],
+        [20, 20, 2, 2, 0],
+        [0, 28, 36, 2, 4],
+        [6, 27, 24, 1, 4],
+    ];
+    for &[x, y, w, h, color] in &PARTS {
+        rect(
+            204 + x as u32,
+            y as u32,
+            w as u32,
+            h as u32,
+            COLORS[color as usize],
+        );
+    }
+}
+
+/// The line between what the unit says and what to do: the sea, as a square wave.
+#[cfg(tugboat)]
+pub fn sea() {
+    for i in 0..20 {
+        rect(i * 12, 117 + i % 2 * 4, 12, 3, BLUE);
+    }
 }
 
 /// The bar of an operation that takes a while, in a frame.

@@ -52,7 +52,9 @@ pub use sdboot::platform_register;
 pub use sim::{boot_sim_settle, platform_dma_address, platform_register};
 // The reset, the card, and the application's and a staged updater's starts.
 #[cfg(all(boot_sim, not(lifecycle_test)))]
-pub use boot::{boot_sim_call_app, boot_sim_call_updater, boot_sim_reset, sd_probe, sd_stage2};
+pub use boot::{boot_sim_call_app, boot_sim_call_updater, boot_sim_reset};
+#[cfg(all(boot_sim, not(any(lifecycle_test, tugboat))))]
+pub use boot::{sd_probe, sd_stage2};
 #[cfg(lifecycle_test)]
 pub use loader_lifecycle::{
     boot_sim_call_app, boot_sim_call_updater, boot_sim_reset, sd_probe, sd_stage2,

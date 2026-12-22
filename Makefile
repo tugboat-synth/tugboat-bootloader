@@ -39,15 +39,20 @@ RUST_TEST_SETS := host platform_sim-platform_test platform_sim-import_early-pane
 	platform_sim-import_early-sdboot_test platform_sim-import_early-sdboot_test-smk \
 	mu_test_app_ram mu_test_app_ram-smk boot_sim-platform_sim-lifecycle_test \
 	boot_sim-platform_sim boot_sim-platform_sim-smk boot_sim-platform_sim-test_requests \
-	boot_sim-platform_sim-midi_mode-mu_test_app_ram boot_sim-platform_sim-midi_mode-mu_test_app_ram-smk
+	boot_sim-platform_sim-midi_mode-mu_test_app_ram boot_sim-platform_sim-midi_mode-mu_test_app_ram-smk \
+	boot_sim-platform_sim-tugboat boot_sim-platform_sim-midi_mode-mu_test_app_ram-tugboat
 RUST_TEST_BINS := $(RUST_TEST_SETS:%=build/host/%/tests)
 # How they run: one at a time, as the simulated chip is one, and saying what they did.
 RUN_TESTS := --test-threads=1 --nocapture
 # A test build: make clean, then make TEST_REQUESTS=1 (docs/SPEC.md §11.9). (Without the clean the Rust is built again
 # too, but the last build's packages stay in build/.)
+# Tugboat's build of the FM-1's (docs/TUGBOAT.md), and without the name the original's: make TUGBOAT=
+TUGBOAT ?= tugboat
 ifdef TEST_REQUESTS
 RUST_TEST := test_requests
 export BOOT_VERSION_SUFFIX := -test
+else ifneq ($(TUGBOAT),)
+export BOOT_VERSION_SUFFIX := -tug
 endif
 A_PRODUCTS := build/fm1/uboot.boot build/smk37/uboot.boot
 B_PRODUCTS := build/loader/mflr-loader-a.bin build/loader/mflr-loader-b.bin
@@ -76,7 +81,7 @@ FORCE:
 # last was not, or one with another compiler or linker, starts the Rust again.
 build/rust/options: FORCE
 	@mkdir -p $(@D)
-	@{ echo 'RUST_OPT=$(RUST_OPT) TEST_REQUESTS=$(TEST_REQUESTS)'; $(RUSTC) -vV; $(TOOLCHAIN)/bin/ld.lld --version; } > $@.new 2>&1; \
+	@{ echo 'TUGBOAT=$(TUGBOAT) RUST_OPT=$(RUST_OPT) TEST_REQUESTS=$(TEST_REQUESTS)'; $(RUSTC) -vV; $(TOOLCHAIN)/bin/ld.lld --version; } > $@.new 2>&1; \
 		cmp -s $@.new $@ && rm $@.new || mv $@.new $@
 # Rust's core library for pi32v2, built once from the compiler's sources, as bitcode. -Clto=fat makes that the kind of
 # bitcode C's is: the linker keeps rustc's usual kind (for ThinLTO) apart from C's, and couldn't optimise across them.
@@ -143,7 +148,7 @@ build/$(1)/stage0.bin: build/$(1)/stage0.elf
 build/$(1)/stage0.syms: build/$(1)/stage0.elf
 	$(OBJCOPY) --wildcard --localize-symbol='_R*' $$< $$@
 build/$(1)/stage1.ld: tools/stage1.ld.S build/$(1)/stage0.bin
-	$(CLANG) -E -P -x c -DSTAGE1_ORIGIN=$$$$((0x1c02000+$$$$(stat -c%s build/$(1)/stage0.bin))) $$< -o $$@
+	$(CLANG) -E -P -x c -DSTAGE1_ORIGIN=$$$$((0x1c02000+$$$$(wc -c < build/$(1)/stage0.bin))) $$< -o $$@
 build/$(1)/stage1.elf: build/$(1)/s1/mboot.o $$(RUST_CORE_lto) build/$(1)/stage0.syms build/$(1)/stage1.ld
 	$(LINK) --plugin-opt=O3 --relax --gc-sections --just-symbols=build/$(1)/stage0.syms -T build/$(1)/stage1.ld -Map build/$(1)/stage1.map -o $$@ $$(filter %.o,$$^)
 build/$(1)/stage1.bin: build/$(1)/stage1.elf
@@ -197,7 +202,7 @@ build/$(1)/stage-ram.bin: build/$(1)/stage-ram.elf tools/check_build.py
 	$(OBJCOPY) -O binary -j .text $$< $$@
 	python3 tools/check_build.py $$< $$@ 0x1c28000 0x1c30000 stage_entry > build/$(1)/stage-ram-size.json
 endef
-$(eval $(call BOARD_template,fm1,,))
+$(eval $(call BOARD_template,fm1,,$(TUGBOAT)))
 $(eval $(call BOARD_template,smk37,-DBOARD_SMK,smk))
 build/fm1/uboot.fwsc: build/fm1/uboot.boot build/fm1/installer.bin build/fm1/installer-sfx.bin tools/fwsc.py tools/bankcb.py
 	python3 tools/fwsc.py build --staged build/fm1/installer-sfx.bin fm1 $< build/fm1/installer.bin $@

@@ -36,6 +36,8 @@ const GREY: u16 = 0x8410;
 #[cfg(not(midi_mode))]
 const TITLE: &str = if SMK {
     "SMK-37 M-BOOTLOADER"
+} else if cfg!(tugboat) {
+    "TUGBOAT BOOT"
 } else {
     "FM-1 M-BOOTLOADER"
 };
@@ -213,9 +215,11 @@ fn ret<const N: usize>(off: usize) -> &'static mut [u8; N] {
 }
 
 /// The panel's SPI.
+#[cfg_attr(tugboat, allow(dead_code))]
 pub(super) const SPI1_CON: Reg = Reg::at::<0x11d00>();
 
 // The card is on the panel's bus, which the simulated chip doesn't model; these stand in for rust/src/sdboot.rs.
+#[cfg(not(tugboat))]
 pub fn sd_probe(_lsb_mhz: u32) -> bool {
     sim_flush();
     t().probes += 1;
@@ -230,6 +234,7 @@ pub fn sd_probe(_lsb_mhz: u32) -> bool {
     t().sd_card
 }
 
+#[cfg(not(tugboat))]
 pub fn sd_stage2(_lsb_mhz: u32) -> Option<Text> {
     t().sd_calls += 1;
     if t().sd_leaves_spi_off {
@@ -498,7 +503,8 @@ const T_GLYPHS: [[u8; 5]; 45] = [
 fn t_row(row: usize) -> String {
     let fb = &sim().fb;
     let mut text = String::new();
-    for c in 0..20 {
+    // (Tugboat's boat is in the first two rows' last three columns)
+    for c in 0..if cfg!(tugboat) && row < 2 { 17 } else { 20 } {
         let bg = fb[(row * 16 + 15) * 240 + c * 12 + 11];
         let mut character = b'?';
         for (g, glyph) in T_GLYPHS.iter().enumerate() {
@@ -525,6 +531,17 @@ fn t_row(row: usize) -> String {
 
 pub(super) fn t_row_is(row: usize, wanted: &str) -> bool {
     let got = t_row(row);
+    // MBOOT_SCREENS=<directory>: every screen a check looks at, as pictures named by what they show
+    if let Ok(directory) = std::env::var("MBOOT_SCREENS") {
+        let rows: Vec<String> = (2..15).map(t_row).collect();
+        let hash = rows.join("|").bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+        let mut picture = b"P6 240 240 255\n".to_vec();
+        for p in sim().fb.iter() {
+            picture.extend([(p >> 11 << 3) as u8, (p >> 5 << 2) as u8, (p << 3) as u8]);
+        }
+        let name = format!("{}-{hash:08x}", rows[1].replace(' ', "_"));
+        std::fs::write(format!("{directory}/{name}.ppm"), picture).unwrap();
+    }
     let equal = got == wanted;
     if !equal {
         eprintln!("row {row}: '{got}', wanted '{wanted}'");
@@ -1232,6 +1249,16 @@ fn t_public_recovery() {
 
 #[cfg(not(midi_mode))]
 fn t_sd_menu() {
+    // Tugboat's build has no such item, and doesn't start a card.
+    if cfg!(tugboat) {
+        t_prep(4);
+        t().sd_card = true;
+        sim().limit = 2_500_000;
+        check!(t_go() == END_TIMEOUT);
+        check!(t().sd_calls == 0 && t().probes == 0);
+        check!(t_row_is(8, "> DOWNLOAD MODE"));
+        return;
+    }
     // No card: no item.
     t_prep(4);
     sim().limit = 2_500_000;

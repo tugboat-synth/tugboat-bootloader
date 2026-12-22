@@ -25,7 +25,7 @@ pub mod platform;
 // On this computer, for the tests, the C library has these.
 #[cfg(target_arch = "pi32v2")]
 pub mod runtime;
-#[cfg(not(any(stage0, boot_sim)))]
+#[cfg(not(any(stage0, boot_sim, tugboat)))]
 pub mod sdboot;
 #[cfg(not(any(stage0, stage1)))]
 pub mod sfx;
@@ -45,7 +45,7 @@ pub mod usb_midi;
 mod tests;
 
 // The simulated chip has no USB, and doesn't model the card's bus: its tests stand in for both.
-#[cfg(boot_sim)]
+#[cfg(all(boot_sim, not(tugboat)))]
 pub mod sdboot {
     pub use crate::tests::{sd_probe, sd_stage2};
 }

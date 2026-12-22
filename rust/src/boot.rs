@@ -18,6 +18,7 @@ use crate::platform::{
     Chip, flash_capacity, flash_init, flash_jedec, flash_read_width, flash_release, hal_delay_us,
     hal_efuse, hal_fault_clear, hal_reset, hal_xip,
 };
+#[cfg(not(tugboat))]
 use crate::sdboot::sd_stage2;
 use crate::stage0::rom_download;
 use crate::{Aligned, Global, contract, display, text};
@@ -26,6 +27,8 @@ const SMK: bool = cfg!(smk);
 const BOARD: u32 = if SMK { 2 } else { 1 };
 const TITLE: Text = if SMK {
     text!("SMK-37 M-BOOTLOADER")
+} else if cfg!(tugboat) {
+    text!("TUGBOAT BOOT")
 } else {
     text!("FM-1 M-BOOTLOADER")
 };
@@ -463,6 +466,8 @@ fn heading() {
     display::text(0, YELLOW, TITLE);
     display::text(1, GREY, version());
     display::text(2, RED, REASON.read().unwrap_or(NONE));
+    #[cfg(tugboat)]
+    display::boat();
 }
 
 fn confirm() -> bool {
@@ -523,6 +528,7 @@ mod asked {
 const BOOT_APP: u8 = 0;
 const DOWNLOAD: u8 = 1;
 const BOOT_ANYWAY: u8 = 2;
+#[cfg(not(tugboat))]
 const SD_CARD: u8 = 4;
 #[cfg(any(not(boot_sim), midi_mode))]
 const MIDI_MODE: u8 = 5;
@@ -545,6 +551,7 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
         work.first_chunk_mut().unwrap(),
         Some(&mut updates),
     );
+    #[cfg(not(tugboat))]
     let card = display::card();
     let (mut selection, mut last, mut previous, mut stable) = (0, 0, 0, 0);
     let mut first_draw = true;
@@ -556,6 +563,7 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
             actions[count] = (name, action);
             count += 1;
         };
+        #[cfg(not(tugboat))]
         if card {
             add(text!("SD CARD"), SD_CARD);
         }
@@ -605,7 +613,10 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
         line.number(flash_capacity() / 1024, 10, 0);
         line.push(b'K');
         line.show(6, WHITE);
+        #[cfg(not(tugboat))]
         display::text(7, GREY, text!("--------------------"));
+        #[cfg(tugboat)]
+        display::sea();
         for (i, &(name, _)) in actions.iter().enumerate() {
             line = Line::new(NONE);
             if i < count {
@@ -615,6 +626,11 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
                     text!("  ")
                 });
                 line.append(name);
+            }
+            #[cfg(tugboat)]
+            if i == selection {
+                display::selected(8 + i as u32, &line.text[..line.len]);
+                continue;
             }
             line.show(8 + i as u32, if i == selection { YELLOW } else { WHITE });
         }
@@ -699,6 +715,7 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
             first_draw = true;
             continue;
         }
+        #[cfg(not(tugboat))]
         if action == SD_CARD {
             // The menu's LEDs drive the SMK-37's high-speed PHY, and stage 2 may want USB: give it back first.
             if SMK {
@@ -719,7 +736,11 @@ fn menu(work: &mut Work, retained: &mut Retained) -> bool {
             // The image can leave the panel in any state, and setting it up again clears it.
             SCREEN_READY.set(display::init(BOARD));
         }
-        if action == SD_CARD || (action == BOOT_ANYWAY && !confirm()) {
+        #[cfg(not(tugboat))]
+        let card_ran = action == SD_CARD;
+        #[cfg(tugboat)]
+        let card_ran = false;
+        if card_ran || (action == BOOT_ANYWAY && !confirm()) {
             release_select();
             (last, previous, stable) = (0, 0, 0);
             continue;
