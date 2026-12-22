@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! m-bootloader in Rust: one crate, built once for each image with the `--cfg`s the Makefile gives it.
 // (With the tests in, for this computer, it is an ordinary program.)
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(any(test, web)), no_std)]
 #![cfg_attr(target_arch = "pi32v2", feature(asm_experimental_arch))]
 // Stage 0 is linked whole, so it is built with only what it has: docs/SPEC.md §4.4.
 pub mod board;
@@ -14,7 +14,7 @@ pub mod display;
 #[cfg(not(stage0))]
 pub mod formats;
 pub mod hw;
-#[cfg(not(any(stage0, stage1)))]
+#[cfg(not(any(stage0, stage1, web)))]
 pub mod installer;
 // (And for its tests: by itself, `host`, and on the simulated chip, `lifecycle_test`.)
 #[cfg(any(loader_a, loader_b, host, lifecycle_test))]
@@ -27,7 +27,7 @@ pub mod platform;
 pub mod runtime;
 #[cfg(not(any(stage0, boot_sim, tugboat)))]
 pub mod sdboot;
-#[cfg(not(any(stage0, stage1)))]
+#[cfg(not(any(stage0, stage1, web)))]
 pub mod sfx;
 #[cfg(ram_stage)]
 pub mod stage;
@@ -42,6 +42,10 @@ pub mod usb_midi;
 /// The tests (rust/tests/mod.rs), built in for this computer by `rustc --test`.
 #[cfg(test)]
 #[path = "../tests/mod.rs"]
+mod tests;
+/// What stands in for the chip and the page in the WebAssembly build, in the tests' place.
+#[cfg(web)]
+#[path = "../web.rs"]
 mod tests;
 
 // The simulated chip has no USB, and doesn't model the card's bus: its tests stand in for both.

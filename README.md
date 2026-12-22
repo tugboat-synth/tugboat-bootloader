@@ -1,6 +1,8 @@
-# m-bootloader
+<p align="center"><img src="docs/banner.svg" alt="Tugboat bootloader" width="640"></p>
 
-> **This is a fork with [Tugboat](https://github.com/MysteriousWolf/tugboat-fm1)'s look for the FM-1:
+# tugboat-bootloader
+
+> **This is a fork of m-bootloader with [Tugboat](https://github.com/tugboat-synth/tugboat-fm1)'s look for the FM-1:
 > [docs/TUGBOAT.md](docs/TUGBOAT.md). It has not run on an FM-1 yet: don't install it.** For a tested one, use the
 > [original](https://github.com/jvitkauskas/m-bootloader), which the rest of this page is about.
 

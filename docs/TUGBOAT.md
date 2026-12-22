@@ -1,7 +1,7 @@
 # Tugboat's m-bootloader
 
 A soft fork of [m-bootloader](https://github.com/jvitkauskas/m-bootloader) (MIT, Julius Vitkauskas) for
-[Tugboat](https://github.com/MysteriousWolf/tugboat-fm1) on the M-VAVE FM-1. Everything of ours is behind one build
+[Tugboat](https://github.com/tugboat-synth/tugboat-fm1) on the M-VAVE FM-1. Everything of ours is behind one build
 option, `--cfg tugboat`, on by default for the FM-1; `make TUGBOAT=` builds the original.
 
 | | Original | Tugboat |
@@ -24,6 +24,11 @@ The boot area is 16 KB whatever the bootloader's size: a smaller one leaves no m
 
 **Not yet run on an FM-1.** Tested on the simulated chip only, with a Tugboat flash image after 26.1-beta4. Don't install it
 without a way to rescue the unit over USB_KEY.
+
+## In a browser
+
+`tools/web.sh` builds the bootloader as WebAssembly on the tests' simulated chip (`rust/web.rs`), MIDI mode's installs
+included: Tugboat's website lets you try it. It needs only a stock Rust with the `wasm32-unknown-unknown` target.
 
 ## Tests
 

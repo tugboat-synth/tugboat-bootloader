@@ -315,10 +315,10 @@ pub(crate) mod midi {
 
     /// MIDI mode's protocol, until it ends. The simulated chip's tests have their own.
     fn run(work: &mut Work, written: &mut bool) -> Outcome {
-        #[cfg(not(boot_sim))]
+        #[cfg(any(not(boot_sim), web))]
         // Safety: no hook of `Menu` comes back here.
         return unsafe { midi_update::run::<Menu>(UNIT_KEY.read(), work, written) };
-        #[cfg(boot_sim)]
+        #[cfg(all(boot_sim, not(web)))]
         return crate::tests::mu_run(UNIT_KEY.read(), work, written);
     }
 

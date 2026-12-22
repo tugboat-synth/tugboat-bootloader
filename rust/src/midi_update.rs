@@ -60,7 +60,7 @@ pub fn app_ram() -> *mut u8 {
     return 0x01c3_0000 as *mut u8;
 }
 
-#[cfg(not(boot_sim))]
+#[cfg(any(not(boot_sim), web))]
 mod protocol;
-#[cfg(not(boot_sim))]
+#[cfg(any(not(boot_sim), web))]
 pub use protocol::*;
