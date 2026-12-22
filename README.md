@@ -1,5 +1,9 @@
 # m-bootloader
 
+> **This is a fork with [Tugboat](https://github.com/MysteriousWolf/tugboat-fm1)'s look for the FM-1:
+> [docs/TUGBOAT.md](docs/TUGBOAT.md). It has not run on an FM-1 yet: don't install it.** For a tested one, use the
+> [original](https://github.com/jvitkauskas/m-bootloader), which the rest of this page is about.
+
 An open-source (MIT) bootloader for the M-VAVE **FM-1** and **SMK-37 Pro /
 Elite** synthesizers (JieLi AC791N), plus the small flash loader that
 [M-Flasher](https://github.com/jvitkauskas/m-flasher) runs on the chip to read

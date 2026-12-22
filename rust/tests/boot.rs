@@ -29,7 +29,7 @@ use std::io::{ErrorKind, Read};
 
 pub(super) const SMK: bool = cfg!(smk);
 #[cfg(not(midi_mode))]
-const GREEN: u16 = 0x07e0;
+const GREEN: u16 = crate::display::GREEN;
 #[cfg(not(midi_mode))]
 const GREY: u16 = 0x8410;
 /// The screen's first row.
@@ -451,7 +451,9 @@ pub(super) fn t_own_fixture() -> usize {
 }
 
 // Decode the panel's actual RGB565 framebuffer using Appendix A's glyphs.
+#[cfg(not(tugboat))]
 const T_CHARACTERS: &[u8; 45] = b" -./:<>+?0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+#[cfg(not(tugboat))]
 const T_GLYPHS: [[u8; 5]; 45] = [
     [0, 0, 0, 0, 0],
     [8, 8, 8, 8, 8],
@@ -500,11 +502,34 @@ const T_GLYPHS: [[u8; 5]; 45] = [
     [0x61, 0x51, 0x49, 0x45, 0x43],
 ];
 
+/// What a row says, in capitals: Tugboat's build has 8 by 16 characters after a margin of one.
+#[cfg(tugboat)]
+fn t_row(row: usize) -> String {
+    use crate::display::font;
+    let fb = &sim().fb;
+    let mut text = String::new();
+    // (the boat is at the right of the first two rows)
+    for c in 1..if row < 2 { 24 } else { 29 } {
+        let at = |x, y| fb[(row * 16 + y) * 240 + c * 8 + x];
+        let bg = at(7, 15);
+        let mut character = '?';
+        for (g, glyph) in font::GLYPHS.iter().enumerate() {
+            if (0..128).all(|i| (glyph[i / 8] & 0x80 >> (i % 8) != 0) == (at(i % 8, i / 8) != bg)) {
+                character = (font::FIRST + g as u8) as char;
+                break;
+            }
+        }
+        text.push(character);
+    }
+    text.truncate(text.trim_end_matches(' ').len());
+    text.to_ascii_uppercase()
+}
+
+#[cfg(not(tugboat))]
 fn t_row(row: usize) -> String {
     let fb = &sim().fb;
     let mut text = String::new();
-    // (Tugboat's boat is in the first two rows' last three columns)
-    for c in 0..if cfg!(tugboat) && row < 2 { 17 } else { 20 } {
+    for c in 0..20 {
         let bg = fb[(row * 16 + 15) * 240 + c * 12 + 11];
         let mut character = b'?';
         for (g, glyph) in T_GLYPHS.iter().enumerate() {
@@ -529,12 +554,43 @@ fn t_row(row: usize) -> String {
     text
 }
 
+/// The words Tugboat's build has for the original's.
+fn t_words(wanted: &str) -> &str {
+    if !cfg!(tugboat) {
+        return wanted;
+    }
+    match wanted {
+        "APP NOT FOUND" => "NO FIRMWARE",
+        "APP OK" => "FIRMWARE OK",
+        "APP BAD CRC" => "FIRMWARE DAMAGED",
+        "APP INCOMPLETE" => "FIRMWARE UNFINISHED",
+        "UPDATE RETURNED" => "UPDATE STOPPED",
+        "UPDATER REFUSED" => "UPDATE IS DAMAGED",
+        "APP EXITED" => "FIRMWARE STOPPED",
+        "XIP ERROR" => "FLASH READ ERROR",
+        "> BOOT APP" => "> START",
+        "  BOOT APP" => "  START",
+        "BOOT ANYWAY" => "START ANYWAY",
+        "> BOOT ANYWAY" => "> START ANYWAY",
+        "  BOOT ANYWAY" => "  START ANYWAY",
+        "APP MAY CRASH" => "FIRMWARE MAY CRASH",
+        "CRC AT NEXT BOOT" => "ASKS AGAIN NEXT TIME",
+        "UPDATE NONE" => "NO UPDATE WAITING",
+        w if w.starts_with("UPDATE ") && w != "UPDATE WAITING" => "UPDATE WAITING",
+        w => w,
+    }
+}
+
 pub(super) fn t_row_is(row: usize, wanted: &str) -> bool {
+    let wanted = t_words(wanted);
     let got = t_row(row);
     // MBOOT_SCREENS=<directory>: every screen a check looks at, as pictures named by what they show
     if let Ok(directory) = std::env::var("MBOOT_SCREENS") {
         let rows: Vec<String> = (2..15).map(t_row).collect();
-        let hash = rows.join("|").bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+        let hash = rows
+            .join("|")
+            .bytes()
+            .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
         let mut picture = b"P6 240 240 255\n".to_vec();
         for p in sim().fb.iter() {
             picture.extend([(p >> 11 << 3) as u8, (p >> 5 << 2) as u8, (p << 3) as u8]);
@@ -990,15 +1046,18 @@ fn t_confirmation_cosmetics() {
         check!(t_row_is(14, prompt));
         let (mut stale, mut invalid) = (0, 0);
         let (mut green, mut grey) = (false, false);
+        let rest = if cfg!(tugboat) { 0x3186 } else { GREY };
         for y in 208..224 {
             for x in 0..240 {
                 let pixel = sim().fb[y * 240 + x];
-                if !(210..222).contains(&y) {
+                // Tugboat's bar: 8 pixels off the edges, a corner a pixel round
+                let corner = [8, 231].contains(&x) && [210, 221].contains(&y);
+                if !(210..222).contains(&y) || cfg!(tugboat) && (corner || !(8..232).contains(&x)) {
                     stale += (pixel != 0) as u32;
                 } else {
-                    invalid += (pixel != GREEN && pixel != GREY) as u32;
+                    invalid += (pixel != GREEN && pixel != rest) as u32;
                     green |= pixel == GREEN;
-                    grey |= pixel == GREY;
+                    grey |= pixel == rest;
                 }
             }
         }
@@ -1247,6 +1306,66 @@ fn t_public_recovery() {
     check!(t_row_is(8, "> DOWNLOAD MODE"));
 }
 
+/// Tugboat's wavetables and their list in the simulated flash; every table's CRC is in the list but the last's.
+#[cfg(all(tugboat, not(midi_mode)))]
+fn t_put_waves(copy: usize, sequence: u32) {
+    let crc = |d: &[u8]| !crate::formats::crc32(!0, d);
+    let nor = sim_nor();
+    let mut list = b"LST1\x14\0\0\0".to_vec();
+    for t in 0..20usize {
+        let table = &mut nor[0xb3000 + t * 0x2000..][..0x2000];
+        for (i, b) in table.iter_mut().enumerate() {
+            *b = (i * (t + 3) + i / 200) as u8;
+        }
+        list.extend([0; 8]);
+        list.extend(if t == 19 { 0 } else { crc(table) }.to_le_bytes());
+        list.extend([(t == 7) as u8, 0, 0, 0]);
+    }
+    list.extend([0; 8]);
+    let mut header = b"FELU\x09\0".to_vec();
+    header.extend((copy as u16).to_le_bytes());
+    header.extend(sequence.to_le_bytes());
+    header.extend((list.len() as u32).to_le_bytes());
+    header.extend(crc(&list).to_le_bytes());
+    header.extend([0xff; 8]);
+    header.extend(crc(&header).to_le_bytes());
+    let at = 0xec000 + copy * 4096;
+    nor[at..][..32].copy_from_slice(&header);
+    nor[at + 256..][..list.len()].copy_from_slice(&list);
+}
+
+#[cfg(all(tugboat, not(midi_mode)))]
+fn t_waves_menu() {
+    let shown = |wanted: &str| {
+        sim().limit = 4_000_000;
+        check!(t_go() == END_TIMEOUT);
+        check!(t_row_is(4, wanted));
+        check!(t_row_is(3, "APP NOT FOUND") && t_row_is(8, "> DOWNLOAD MODE"));
+    };
+    // No list: nothing said.
+    t_prep(4);
+    shown("");
+    t_prep(4);
+    t_put_waves(0, 5);
+    shown("WAVETABLES OK");
+    // One damaged; the last, whose CRC nobody knows, says nothing.
+    t_prep(4);
+    t_put_waves(0, 5);
+    sim_nor()[0xb3000 + 3 * 0x2000 + 0x1fff] ^= 1;
+    sim_nor()[0xb3000 + 19 * 0x2000] ^= 1;
+    shown("BAD WAVETABLES: 1");
+    // The newer copy counts, and a damaged one doesn't.
+    t_prep(4);
+    t_put_waves(1, 6);
+    t_put_waves(0, 5);
+    sim_nor()[0xec000 + 256 + 8 + 8] ^= 1;
+    shown("WAVETABLES OK");
+    t_prep(4);
+    t_put_waves(0, 5);
+    sim_nor()[0xec000 + 20] ^= 1;
+    shown("");
+}
+
 #[cfg(not(midi_mode))]
 fn t_sd_menu() {
     // Tugboat's build has no such item, and doesn't start a card.
@@ -1463,6 +1582,8 @@ fn boot() {
     );
     t_fm1_matrix_enable();
     t_public_recovery();
+    #[cfg(tugboat)]
+    t_waves_menu();
     t_sd_menu();
     #[cfg(test_requests)]
     t_requests();

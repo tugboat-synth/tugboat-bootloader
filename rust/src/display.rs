@@ -16,14 +16,22 @@ pub const YELLOW: u16 = if cfg!(tugboat) { 0xfe23 } else { 0xffe0 };
 const ORANGE: u16 = 0xfb03;
 #[cfg(tugboat)]
 const BLUE: u16 = 0x2bff;
+/// What is left of a progress bar.
+#[cfg(tugboat)]
+const TRACK: u16 = 0x3186;
 pub const WHITE: u16 = 0xffff;
-pub const GREEN: u16 = 0x07e0;
-pub const RED: u16 = 0xf800;
+pub const GREEN: u16 = if cfg!(tugboat) { 0x4ecd } else { 0x07e0 };
+pub const RED: u16 = if cfg!(tugboat) { 0xfa8a } else { 0xf800 };
 pub const GREY: u16 = 0x8410;
 /// A character's cell: 12 by 16 pixels of two bytes.
 const CELL: usize = 384;
+#[cfg(tugboat)]
+#[path = "font.rs"]
+pub mod font;
 /// docs/SPEC.md Appendix A, author-provided MIT glyphs; see NOTICE.md.
+#[cfg(not(tugboat))]
 const CHARACTERS: &[u8; 45] = b" -./:<>+?0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+#[cfg(not(tugboat))]
 static GLYPHS: [[u8; 5]; 45] = [
     [0, 0, 0, 0, 0],
     [8, 8, 8, 8, 8],
@@ -320,12 +328,62 @@ impl Display {
         self.active
     }
 
+    /// 30 cells of 8 by 16: the outer two are the margins. On a colour the row is a bar, its corners a pixel round.
+    #[cfg(tugboat)]
+    fn row(&mut self, row: u32, fg: u16, bg: u16, text: &[u8]) {
+        if row >= 15 {
+            return;
+        }
+        // (the boat keeps the right of the first two rows: redrawn over, it would flicker)
+        for c in 0..if row < 2 { 24 } else { 30 } {
+            if !self.active {
+                break;
+            }
+            let glyph = (c as usize)
+                .checked_sub(1)
+                .and_then(|i| text.get(i))
+                .and_then(|ch| font::GLYPHS.get(ch.wrapping_sub(font::FIRST) as usize))
+                .unwrap_or(&font::GLYPHS[0]);
+            let mut pixels = self.pixels.0.as_chunks_mut().0.iter_mut();
+            for (y, bits) in glyph.iter().enumerate() {
+                for x in 0..8 {
+                    let across = c * 8 + x;
+                    let inset = if y == 0 || y == 15 { 5 } else { 4 };
+                    let color = if bits & 0x80 >> x != 0 {
+                        fg
+                    } else if across < inset || across >= 240 - inset {
+                        0
+                    } else {
+                        bg
+                    };
+                    if let Some(pixel) = pixels.next() {
+                        *pixel = color.to_be_bytes();
+                    }
+                }
+            }
+            self.window(c * 8, row * 16, 8, 16);
+            self.dma(256);
+            self.select(false);
+        }
+    }
+
+    /// A bar, `done` of its `w` pixels in `color`, the rest in `rest`, its corners a pixel round.
+    #[cfg(tugboat)]
+    #[allow(clippy::too_many_arguments)]
+    fn bar(&mut self, x: u32, y: u32, w: u32, h: u32, done: u32, color: u16, rest: u16) {
+        for (inset, y, h) in [(0, y + 1, h - 2), (1, y, 1), (1, y + h - 1, 1)] {
+            let split = done.clamp(inset, w - inset);
+            self.rect(x + inset, y, split - inset, h, color);
+            self.rect(x + split, y, w - inset - split, h, rest);
+        }
+    }
+
+    #[cfg(not(tugboat))]
     fn row(&mut self, row: u32, fg: u16, bg: u16, text: &[u8]) {
         if !self.active || row >= 15 {
             return;
         }
-        // (the boat keeps the last three columns of the first two rows: redrawn over, it would flicker)
-        for c in 0..if cfg!(tugboat) && row < 2 { 17 } else { 20 } {
+        for c in 0..20 {
             if !self.active {
                 break;
             }
@@ -349,6 +407,12 @@ impl Display {
         }
     }
 
+    #[cfg(tugboat)]
+    fn progress(&mut self, percent: u32, color: u16) {
+        self.bar(10, 150, 220, 16, 220 * percent.min(100) / 100, color, TRACK);
+    }
+
+    #[cfg(not(tugboat))]
     fn progress(&mut self, percent: u32, color: u16) {
         self.rect(10, 148, 220, 2, 0xffff);
         self.rect(10, 172, 220, 2, 0xffff);
@@ -376,13 +440,19 @@ pub fn line(row: u32, fg: u16, text: &[u8]) {
     display().row(row, fg, 0, text)
 }
 
+/// See `Display::bar`.
+#[cfg(tugboat)]
+pub fn bar(y: u32, h: u32, percent: u32, color: u16) {
+    display().bar(8, y, 224, h, 224 * percent / 100, color, TRACK)
+}
+
 /// The menu's selected row: dark on a bar.
 #[cfg(tugboat)]
 pub fn selected(row: u32, text: &[u8]) {
     display().row(row, 0, YELLOW, text)
 }
 
-/// The tugboat, 36 by 32, in the top right corner: x, y, width, height and colour of each part, in order.
+/// The tugboat, 36 by 30, at the top right: x, y, width, height and colour of each part, in order.
 #[cfg(tugboat)]
 pub fn boat() {
     const COLORS: [u16; 5] = [0, WHITE, YELLOW, ORANGE, BLUE];
@@ -409,8 +479,8 @@ pub fn boat() {
     ];
     for &[x, y, w, h, color] in &PARTS {
         rect(
-            204 + x as u32,
-            y as u32,
+            196 + x as u32,
+            y as u32 + 2,
             w as u32,
             h as u32,
             COLORS[color as usize],
@@ -421,8 +491,8 @@ pub fn boat() {
 /// The line between what the unit says and what to do: the sea, as a square wave.
 #[cfg(tugboat)]
 pub fn sea() {
-    for i in 0..20 {
-        rect(i * 12, 117 + i % 2 * 4, 12, 3, BLUE);
+    for i in 0..28 {
+        rect(8 + i * 8, 118 + i % 2 * 2, 8, 2, BLUE);
     }
 }
 

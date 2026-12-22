@@ -11,6 +11,9 @@ second implementation.
 The menu font in `rust/src/display.rs` is the MIT font supplied by the
 specification's author in [docs/SPEC.md](docs/SPEC.md) Appendix A.
 
+Tugboat's build (`--cfg tugboat`) has Terminus instead (`rust/src/font.rs`, Copyright (c) 2020 Dimitar Toshkov Zhekov),
+under the SIL Open Font License 1.1: [docs/Terminus-LICENSE.txt](docs/Terminus-LICENSE.txt).
+
 `rust/src/usb_midi.rs`, C until 2.4, was written from hardware facts (register addresses, bit
 meanings and the order the controller needs them in) found in JieLi's AC79 SDK
 (Apache-2.0) and in felucca-bsp's `chip/fm1_usb.h` (MPL-2.0). No code was taken

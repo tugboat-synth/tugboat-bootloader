@@ -6,17 +6,22 @@ option, `--cfg tugboat`, on by default for the FM-1; `make TUGBOAT=` builds the 
 
 | | Original | Tugboat |
 | --- | --- | --- |
-| Payload in flash (limit 16,112 B) | 13,979 B | 13,116 B |
-| RAM while it runs | 26,560 B | 24,744 B |
+| Payload in flash (limit 16,112 B) | 13,979 B | 13,699 B |
+| RAM while it runs | 26,560 B | 26,480 B |
 
-- **Look:** Tugboat's yellow, the boat, a square-wave sea, the selected item on a bar. The version ends in `-tug`.
+- **Look:** Tugboat's font (Terminus, SIL Open Font License), colours and boat, a square-wave sea, rounded bars. The version
+  ends in `-tug`.
+- **Plain words:** "Firmware damaged", "Update waiting", "Start", instead of APP BAD CRC and the like.
+- **Knows Tugboat's flash layout** (26.1-beta4 and on): the menu checks the wavetables against Tugboat's list of them and
+  says how many are damaged. It only tells: the firmware starts all the same, and the editor restores a table. The
+  shipped tables are checked from the beta after 26.1-beta4, which puts their CRCs in the list.
 - **Left out:** the SD CARD item and its FAT reader (Tugboat has no use for it).
 - **The same:** the checks before a start, MIDI mode and its protocol, download mode (hold REC at power-on), the unit's
   identity block, the flash loader. So M-Flasher and the browser installers should work as with the original.
 
 The boot area is 16 KB whatever the bootloader's size: a smaller one leaves no more room for the firmware.
 
-**Not yet run on an FM-1.** Tested on the simulated chip only, with Tugboat 26.1-beta3 in its flash. Don't install it
+**Not yet run on an FM-1.** Tested on the simulated chip only, with a Tugboat flash image after 26.1-beta4. Don't install it
 without a way to rescue the unit over USB_KEY.
 
 ## Tests

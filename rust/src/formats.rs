@@ -616,6 +616,59 @@ pub fn app_check(f: &impl Flash, app: &mut App, work: &mut Work) -> AppState {
     app.state
 }
 
+/// Tugboat's wavetables (its firmware/hal/fm1_flash_map.h and firmware/src/wt_store.h): how many of those its list has a
+/// CRC of are not what it says; None without a list (another firmware, or an older one). The list is a storage record,
+/// kept twice: a 32-byte header, the list 256 bytes on; the newer valid copy counts.
+#[cfg(any(tugboat, all(test, not(boot_sim))))]
+pub fn waves_check(f: &impl Flash, work: &mut Work) -> Option<u32> {
+    const LIST: u32 = 0xe_c000;
+    const WAVES: u32 = 0xb_3000;
+    const SIZE: u32 = 0x2000;
+    const COUNT: usize = 20;
+    const LENGTH: usize = 8 + COUNT * 16;
+    let mut best: Option<(u32, [u8; LENGTH])> = None;
+    for copy in 0..2 {
+        let page: &mut [u8; 1024] = work.first_chunk_mut().unwrap();
+        if !f.read(LIST + copy * 4096, page) {
+            continue;
+        }
+        let word = |at: usize| u32::from_le_bytes(*page[at..].first_chunk().unwrap());
+        let length = word(12) as usize;
+        if page[..4] != *b"FELU"
+            || word(4) != 9 | copy << 16
+            || !(LENGTH..=768).contains(&length)
+            || !crc32(!0, &page[..28]) != word(28)
+            || !crc32(!0, &page[256..256 + length]) != word(16)
+            || page[256..260] != *b"LST1"
+            || word(260) != COUNT as u32
+        {
+            continue;
+        }
+        let sequence = word(8);
+        if best.is_none_or(|(s, _)| sequence > s) {
+            best = Some((sequence, *page[256..].first_chunk().unwrap()));
+        }
+    }
+    let (_, list) = best?;
+    let mut bad = 0;
+    for (t, entry) in list[8..].chunks_exact(16).enumerate() {
+        let wanted = u32::from_le_bytes(*entry[8..].first_chunk().unwrap());
+        // (state 2: erased by the user; no CRC: not known)
+        if wanted == 0 || entry[12] > 1 {
+            continue;
+        }
+        let mut crc = !0;
+        for part in 0..SIZE / WORK_SIZE as u32 {
+            if !f.read(WAVES + t as u32 * SIZE + part * WORK_SIZE as u32, work) {
+                return Some(COUNT as u32);
+            }
+            crc = crc32(crc, work);
+        }
+        bad += (!crc != wanted) as u32;
+    }
+    Some(bad)
+}
+
 pub fn request_valid(request: &Request) -> bool {
     let crc = crc16(0, &request[2..]);
     crc != 0 && le16(request, 0) == crc && le16(request, 2) != 0
