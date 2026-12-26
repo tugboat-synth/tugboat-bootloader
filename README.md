@@ -3,7 +3,8 @@
 # tugboat-bootloader
 
 > **This is a fork of m-bootloader with [Tugboat](https://github.com/tugboat-synth/tugboat-fm1)'s look for the FM-1:
-> [docs/TUGBOAT.md](docs/TUGBOAT.md). It has not run on an FM-1 yet: don't install it.** For a tested one, use the
+> [docs/TUGBOAT.md](docs/TUGBOAT.md). It runs on one FM-1 since 2026-12-22, no more
+> than that: install it only if you can rescue the unit over USB_KEY.** For a widely tested one, use the
 > [original](https://github.com/jvitkauskas/m-bootloader), which the rest of this page is about.
 
 An open-source (MIT) bootloader for the M-VAVE **FM-1** and **SMK-37 Pro /

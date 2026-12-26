@@ -22,8 +22,15 @@ option, `--cfg tugboat`, on by default for the FM-1; `make TUGBOAT=` builds the 
 
 The boot area is 16 KB whatever the bootloader's size: a smaller one leaves no more room for the firmware.
 
-**Not yet run on an FM-1.** Tested on the simulated chip only, with a Tugboat flash image after 26.1-beta4. Don't install it
-without a way to rescue the unit over USB_KEY.
+**On hardware.** On 2026-12-22 `3.1-8bf21e1-tug` ran on one FM-1 (flash chip `0x856014`) with
+the test bench of [Tugboat Flasher](https://github.com/tugboat-synth/tugboat-flasher), then on M-Flasher 0.13.0: its RAM stage (13 checks: the whole flash and 2,048 reads against a
+backup, the refusals), then installed over m-bootloader 2.4: read back right, nothing else changed, and the firmware
+(SHRUB 2.18) started after a restart from download mode. Starts from power-off, the menu and REC work
+too. Not tried yet: MIDI mode from flash.
+
+**Build it with the compilers of m-bootloader's last tested release** (3.1: pi32v2 LLVM 23.1.7-2 and Rust 1.100.0-1). Then
+its first stage, with the REC key's check, is byte for byte the release's but for the version text. Newer ones gave
+other code. Even so, have a way to rescue the unit over USB_KEY: a power cut while the boot area is written leaves none other.
 
 ## In a browser
 
